@@ -12,6 +12,119 @@
 4. После `FAIL_CYCLES` неудач подряд берёт уже купленный прокси или покупает новый на [proxy6.net](https://proxy6.net), проверяет и прописывает в профиль.
 5. Продлевает рабочий прокси, которому осталось меньше суток.
 
+## Пример сообщения в канале
+
+```
+📡 Статус серверов
+
+🟢 🇳🇱1 Histeria2 + WARP — 101 мс
+      Gemini ✅ · Google ✅ · YouTube ✅
+🟢 🇳🇱1 Vless_Reality + WARP — 104 мс
+      Gemini ✅ · Google ✅ · YouTube ⚠️
+🟡 🇩🇪2 Histeria2 — 87 мс
+      Gemini ❌ · Google ✅ · YouTube ✅
+🟡 🇩🇪2 Vless_Reality — 243 мс
+      Gemini ✅ · Google ⚠️ · YouTube ❌
+🟡 🇫🇮4 Vless_Reality — 96 мс
+      Gemini ❔ · Google ✅ · YouTube ✅
+🔴 🇵🇱3 Histeria2 — недоступен
+🔴 🇵🇱3 Vless_Reality — недоступен
+
+Обновлено: 26.12 12:33 (UTC+7)
+```
+
+### Как строится сообщение
+
+Каждая строка соответствует одной ссылке из подписки, порядок такой же. Имя берётся из названия сервера в подписке (часть ссылки после `#`), символы `#` из него убираются.
+
+Каждая проверка выполняется 3 раза через сам сервер.
+
+Кружок:
+
+- 🟢 все 3 замера пинга прошли и Gemini доступен;
+- 🟡 сервер отвечает, но прошли не все замеры пинга или Gemini не ✅;
+- 🔴 не прошёл ни один замер или клиент не запустился.
+
+Google и YouTube на цвет кружка не влияют.
+
+Gemini (запрос списка моделей через API):
+
+- ✅ хотя бы одна попытка успешна;
+- ❌ регион не поддерживается или все попытки завершились сетевой ошибкой;
+- ❔ другой ответ, например неверный ключ или исчерпанная квота.
+
+Google и YouTube:
+
+- ✅ прошли 3 запроса из 3;
+- ⚠️ прошли 1 или 2;
+- ❌ не прошёл ни один.
+
+Бот редактирует одно и то же закреплённое сообщение. Если оно удалено, отправляет и закрепляет новое.
+
+### Что означает пинг
+
+Это не ICMP-пинг, а время HTTPS-запроса к `https://cp.cloudflare.com/generate_204` через проверяемый сервер. Путь: монитор → VPN-сервер → Cloudflare и обратно.
+
+Делается 3 замера, в сообщение идёт медиана успешных в миллисекундах (при двух успешных это их среднее). В замер может входить время установки соединения, поэтому число обычно больше обычного пинга. Оно зависит от того, где стоит монитор, и у пользователей будет другим.
+
+## Пример профиля Remnawave
+
+Боту нужен outbound с тегом из `PROXY_TAGS`. Ниже только относящийся к нему фрагмент профиля:
+
+```json
+{
+  "outbounds": [
+    { "tag": "DIRECT", "protocol": "freedom" },
+    { "tag": "BLOCK", "protocol": "blackhole" },
+    {
+      "tag": "gemini-bypass",
+      "protocol": "socks",
+      "settings": {
+        "servers": [
+          {
+            "address": "203.0.113.10",
+            "port": 8000,
+            "users": [{ "user": "PROXY_USER", "pass": "PROXY_PASSWORD" }]
+          }
+        ]
+      }
+    }
+  ],
+  "routing": {
+    "rules": [
+      { "type": "field", "network": "udp", "port": 443, "outboundTag": "BLOCK" },
+      {
+        "type": "field",
+        "domain": [
+          "domain:googlevideo.com",
+          "domain:youtube.com",
+          "domain:youtu.be",
+          "domain:ytimg.com",
+          "domain:youtubei.googleapis.com",
+          "domain:youtube.googleapis.com"
+        ],
+        "outboundTag": "DIRECT"
+      },
+      {
+        "type": "field",
+        "domain": [
+          "domain:google.com",
+          "domain:googleapis.com",
+          "domain:gstatic.com",
+          "domain:googleusercontent.com",
+          "domain:google.dev"
+        ],
+        "outboundTag": "gemini-bypass"
+      }
+    ]
+  }
+}
+```
+
+- Бот меняет только `address`, `port`, `user` и `pass`. Остальной профиль остаётся как был.
+- Правило для YouTube должно стоять выше правила для Google, иначе часть запросов YouTube (`*.googleapis.com`) пойдёт через прокси.
+- Блокировка UDP 443 отключает QUIC, чтобы приложения переходили на TCP.
+
 ## Что понадобится
 
 - Сервер x86-64 с Docker и Docker Compose.
